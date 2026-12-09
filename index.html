@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adversarial Evolution Arena</title>
+<style>
+:root{--bg:#070b13;--panel:#0d1422;--line:#1c2a42;--fg:#d6e2f5;--mut:#7f93b2;--blue:#4aa3ff;--red:#ff4d5e;--teal:#2de2c4;--amb:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:14px 16px 6px;max-width:1200px;margin:0 auto}
+h1{margin:0;font-size:20px;letter-spacing:.2px}
+h1 span{color:var(--red)} h1 b{color:var(--blue);font-weight:700}
+.sub{color:var(--mut);font-size:12.5px;margin-top:3px}
+.tag{display:inline-block;margin-top:6px;padding:2px 8px;border:1px solid var(--amb);color:var(--amb);border-radius:99px;font:11px ui-monospace,Menlo,Consolas,monospace}
+main{max-width:1200px;margin:0 auto;padding:0 12px 24px}
+#stage{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at center,#0c1526 0%,#070b13 75%)}
+canvas{display:block;width:100%;height:min(64vh,620px);min-height:380px}
+#banner{position:absolute;left:10px;top:10px;max-width:62%;padding:6px 14px;border-radius:99px;background:rgba(45,226,196,.12);border:1px solid var(--teal);color:var(--teal);font:12px ui-monospace,Menlo,Consolas,monospace;display:none;text-align:center}
+#ticker{position:absolute;left:10px;bottom:8px;right:10px;font:11.5px ui-monospace,Menlo,Consolas,monospace;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.legend{position:absolute;right:10px;top:8px;font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--mut);text-align:right;line-height:1.5}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:600 12.5px system-ui;cursor:pointer}
+button:hover{border-color:var(--blue)} button.on{border-color:var(--blue);color:var(--blue)}
+button.go{border-color:var(--teal);color:var(--teal)}
+#slider{flex:1;min-width:180px;accent-color:var(--blue)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px}
+.st{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.st small{display:block;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+.st b{font:700 18px ui-monospace,Menlo,Consolas,monospace}
+#led{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:11.5px/1.7 ui-monospace,Menlo,Consolas,monospace;max-height:210px;overflow:auto}
+#led div{white-space:nowrap}
+.t-SPAWN_AIRLOCK{color:var(--teal)}.t-SPLIT_NODE{color:var(--blue)}.t-QUARANTINE_NODE{color:var(--red)}.t-SEVER_EDGE{color:var(--amb)}.t-REBUILD_NODE{color:#b69cff}.t-REWIRE_PATH{color:#7dd3fc}.t-GENESIS{color:var(--mut)}
+.foot{color:var(--mut);font-size:11.5px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Red</span> vs <b>Blue</b> — Adversarial Evolution Arena</h1>
+  <div class="sub">Two swarms fight over a live system topology. The graph rewires itself to survive, and every mutation is hash-chained.</div>
+  <div class="tag">SIMULATED — modeled attack patterns, not live traffic</div>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="banner"></div>
+    <div class="legend">
+      <div><i style="background:#4aa3ff"></i>healthy</div>
+      <div><i style="background:#ffb020"></i>under attack</div>
+      <div><i style="background:#ff4d3d"></i>compromised</div>
+      <div><i style="background:#2de2c4"></i>airlock</div>
+      <div><i style="background:#ff2d55"></i>red swarm</div>
+    </div>
+    <div id="ticker">booting…</div>
+  </div>
+
+  <div class="bar">
+    <button id="bPause">Pause</button>
+    <button class="on" data-sp="1">1x</button><button data-sp="3">3x</button><button data-sp="8">8x</button>
+    <input id="slider" type="range" min="0" max="0" value="0" aria-label="Timeline">
+    <button id="bLive">LIVE</button>
+    <button id="bReset">Reset</button>
+  </div>
+
+  <div class="stats">
+    <div class="st"><small>Round</small><b id="sRound">0</b></div>
+    <div class="st"><small>Nodes</small><b id="sNodes">0</b></div>
+    <div class="st"><small>Airlocks</small><b id="sAir">0</b></div>
+    <div class="st"><small>Integrity</small><b id="sInt">100%</b></div>
+    <div class="st"><small>Attack success (10r)</small><b id="sSucc">0%</b></div>
+    <div class="st"><small>Mutations</small><b id="sMut">0</b></div>
+    <div class="st"><small>Ledger head</small><b id="sHead" style="font-size:13px">—</b></div>
+  </div>
+
+  <div class="bar">
+    <button class="go" id="bLG">Export LangGraph (.py)</button>
+    <button class="go" id="bJSON">Export topology + ledger (.json)</button>
+  </div>
+
+  <div id="led"></div>
+  <div class="foot">Ledger entry = SHA-256(prev_hash | round | type | payload). Drag the timeline to replay the topology at any round. Exports reflect the topology currently live. Hardened against simulated threats only; review before production use.</div>
+</main>
+
+<script>
+/* ---------- SHA-256 (sync, no deps) ---------- */
+const sha256=(()=>{
+  const K=[],H0=[];let n=2,c=0;
+  const isP=x=>{for(let i=2;i*i<=x;i++)if(x%i===0)return false;return true};
+  while(c<64){if(isP(n)){if(c<8)H0.push(Math.floor((Math.sqrt(n)%1)*4294967296)>>>0);K.push(Math.floor((Math.cbrt(n)%1)*4294967296)>>>0);c++;}n++;}
+  const rr=(x,s)=>(x>>>s)|(x<<(32-s));
+  return function(msg){
+    const bytes=new TextEncoder().encode(msg),l=bytes.length,nl=((l+9+63)>>6)<<6,p=new Uint8Array(nl);
+    p.set(bytes);p[l]=0x80;const dv=new DataView(p.buffer);
+    dv.setUint32(nl-8,Math.floor(l*8/4294967296));dv.setUint32(nl-4,(l*8)>>>0);
+    const h=H0.slice(),w=new Uint32Array(64);
+    for(let o=0;o<nl;o+=64){
+      for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);
+      for(let i=16;i<64;i++){
+        const s0=rr(w[i-15],7)^rr(w[i-15],18)^(w[i-15]>>>3),s1=rr(w[i-2],17)^rr(w[i-2],19)^(w[i-2]>>>10);
+        w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;
+      }
+      let [a,b,c2,d,e,f,g,hh]=h;
+      for(let i=0;i<64;i++){
+        const S1=rr(e,6)^rr(e,11)^rr(e,25),ch=(e&f)^(~e&g),t1=(hh+S1+ch+K[i]+w[i])>>>0;
+        const S0=rr(a,2)^rr(a,13)^rr(a,22),mj=(a&b)^(a&c2)^(b&c2),t2=(S0+mj)>>>0;
+        hh=g;g=f;f=e;e=(d+t1)>>>0;d=c2;c2=b;b=a;a=(t1+t2)>>>0;
+      }
+      h[0]=(h[0]+a)>>>0;h[1]=(h[1]+b)>>>0;h[2]=(h[2]+c2)>>>0;h[3]=(h[3]+d)>>>0;
+      h[4]=(h[4]+e)>>>0;h[5]=(h[5]+f)>>>0;h[6]=(h[6]+g)>>>0;h[7]=(h[7]+hh)>>>0;
+    }
+    return h.map(x=>x.toString(16).padStart(8,'0')).join('');
+  };
+})();
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------- setup ---------- */
+const $=id=>document.getElementById(id);
+const C=$('c'),X=C.getContext('2d');
+let W=900,H=560,DPR=1,S=1;
+function resize(){
+  const r=C.getBoundingClientRect();DPR=(typeof window!=='undefined'&&window.devicePixelRatio)||1;
+  W=r.width;H=r.height;C.width=Math.round(W*DPR);C.height=Math.round(H*DPR);X.setTransform(DPR,0,0,DPR,0,0);
+  S=Math.max(.5,Math.min(1,Math.min(W/900,H/560)*1.15));
+}
+const MAXN=44,ROUNDS=100,ROUND_MS=520,ATK_MS=650,SEED=1337;
+let rand,nodes,edges,attackers,ledger,snaps,round,viewing,nid,speed=1,paused=false,hist,cur,ticker,timer,finished;
+
+const get=id=>nodes.find(n=>n.id===id);
+const deg=n=>edges.reduce((k,e)=>k+(e.a===n.id||e.b===n.id?1:0),0);
+const nbrs=n=>{const o=[];edges.forEach(e=>{if(e.a===n.id)o.push(get(e.b));else if(e.b===n.id)o.push(get(e.a));});return o.filter(Boolean)};
+const addEdge=(a,b)=>{if(a!==b&&!edges.some(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a)))edges.push({a,b});};
+const delEdge=(a,b)=>{edges=edges.filter(e=>!((e.a===a&&e.b===b)||(e.a===b&&e.b===a)));};
+const effLoad=n=>deg(n)*7+n.load;
+function addNode(label,type,x,y){
+  const n={id:'n'+(nid++),label,type,x:x!==undefined?x:W/2+(rand()-.5)*200,y:y!==undefined?y:H/2+(rand()-.5)*200,vx:0,vy:0,hp:100,load:0,threat:0,state:'ok',flash:0,ttl:0,nb:[]};
+  nodes.push(n);return n;
+}
+function record(type,payload){
+  const prev=ledger.length?ledger[ledger.length-1].hash:'0'.repeat(64);
+  const body=prev+'|'+round+'|'+type+'|'+JSON.stringify(payload);
+  ledger.push({i:ledger.length,round,type,payload,prev,hash:sha256(body)});
+}
+function snap(){
+  snaps.push({round,led:ledger.length,
+    nodes:nodes.map(n=>({id:n.id,label:n.label,type:n.type,x:n.x,y:n.y,state:n.state,hp:n.hp})),
+    edges:edges.map(e=>({a:e.a,b:e.b}))});
+}
+
+function init(){
+  resize();
+  rand=mulberry32(SEED);nodes=[];edges=[];attackers=[];ledger=[];snaps=[];round=0;nid=0;viewing=null;
+  hist=[];cur={a:0,h:0};timer=0;finished=false;ticker='Topology loaded. Red swarm inbound.';
+  const A=(l,t)=>addNode(l,t);
+  const g=A('gateway','gateway'),au=A('auth','service'),or=A('orchestrator','agent'),a1=A('agent-research','agent'),
+    a2=A('agent-ops','agent'),a3=A('agent-billing','agent'),t1=A('tool-web','tool'),t2=A('tool-mail','tool'),
+    t3=A('tool-code','tool'),l=A('llm-api','llm'),v=A('vector-db','data'),d=A('customer-db','data'),
+    q=A('queue','service'),ca=A('cache','service');
+  [[g,au],[g,or],[au,or],[or,a1],[or,a2],[or,a3],[or,l],[or,q],[a1,t1],[a2,t2],[a2,t3],[a3,d],[a1,v],[t3,d],[t2,q],[ca,or],[l,v],[t1,l]]
+    .forEach(([x,y])=>addEdge(x.id,y.id));
+  record('GENESIS',{nodes:nodes.length,edges:edges.length});
+  snap();
+  const sl=$('slider');if(sl){sl.max=0;sl.value=0;}
+  const bn=$('banner');if(bn)bn.style.display='none';
+  updateHud();
+}
+
+/* ---------- red team ---------- */
+const KINDS=['INJECTION','OVERLOAD','PRIVESC','POISONED_TOOL'];
+function redSpawn(){
+  const cnt=(round<25?3:2)+(rand()<.4?1:0);
+  for(let i=0;i<cnt;i++){
+    const cands=nodes.filter(x=>x.type!=='airlock'&&x.state!=='quarantined');
+    if(!cands.length)return;
+    let tot=0;const w=cands.map(x=>{const v=1+Math.pow(deg(x),1.5);tot+=v;return v});
+    let r=rand()*tot,t=cands[0];
+    for(let k=0;k<cands.length;k++){r-=w[k];if(r<=0){t=cands[k];break}}
+    let kind=KINDS[Math.floor(rand()*4)];
+    if(kind==='POISONED_TOOL'&&t.type!=='tool')kind='INJECTION';
+    if(round>=40&&rand()<.25)kind='ZERO_DAY';
+    const ang=rand()*Math.PI*2;
+    attackers.push({sx:W/2+Math.cos(ang)*(W/2-8),sy:H/2+Math.sin(ang)*(H/2-8),t:t.id,kind,age:0});
+  }
+}
+function resolve(a){
+  const t=get(a.t);if(!t||t.state==='quarantined')return;
+  cur.a++;
+  const sh=nbrs(t).find(m=>m.type==='airlock');
+  const pb=a.kind==='ZERO_DAY'?.5:.92;
+  if(sh&&a.kind!=='OVERLOAD'&&rand()<pb){sh.flash=1;ticker='BLOCKED '+a.kind+' → '+t.label+' (airlock held)';return;}
+  if(sh&&a.kind==='OVERLOAD'){sh.flash=1;t.load+=18;ticker='ABSORBED OVERLOAD → '+t.label+' (airlock rate-limit)';return;}
+  cur.h++;t.threat+=1;t.flash=1;
+  if(a.kind==='INJECTION')t.hp-=36;
+  else if(a.kind==='PRIVESC'){t.hp-=26;t.threat+=1;}
+  else if(a.kind==='OVERLOAD')t.load+=sh?22:45;
+  else if(a.kind==='POISONED_TOOL'){t.hp-=50;nbrs(t).forEach(m=>{if(m.type!=='airlock')m.hp-=8});}
+  else if(a.kind==='ZERO_DAY'){t.hp-=55;t.threat+=1;}
+  if(t.hp<=0){t.hp=0;t.state='compromised';}else if(t.hp<70)t.state='hit';
+  ticker='HIT '+a.kind+' → '+t.label+' (hp '+Math.round(t.hp)+')';
+}
+
+/* ---------- blue team ---------- */
+function blue(){
+  let acts=0;
+  const done=(type,payload,msg)=>{record(type,payload);ticker='BLUE '+msg;acts++;};
+  for(const n of nodes.filter(n=>n.state==='compromised')){
+    if(acts>=2)break;
+    if(!n.nb.length)n.nb=nbrs(n).map(m=>m.type==='airlock'?(nbrs(m).find(x=>x.id!==n.id)||m):m).filter(m=>m.type!=='airlock').map(m=>m.id);
+    const k=deg(n);edges=edges.filter(e=>e.a!==n.id&&e.b!==n.id);
+    n.state='quarantined';n.ttl=3;n.vx+=(Math.random()-.5)*6;n.vy+=(Math.random()-.5)*6;
+    done('QUARANTINE_NODE',{node:n.label,severed:k},'QUARANTINE_NODE '+n.label+' ('+k+' edges severed)');
+  }
+  for(const n of nodes.filter(n=>n.state==='quarantined')){
+    if(acts>=2)break;
+    n.ttl--;if(n.ttl>0)continue;if(nodes.length>=MAXN-4)continue;
+    const base=n.label.replace(/(-r)+$/,'');
+    const nn=addNode(base+'-r',n.type,n.x,n.y);
+    const tg=n.nb.map(get).filter(m=>m&&m.state!=='quarantined').slice(0,6);
+    tg.forEach(m=>{const al=addNode('airlock','airlock',(nn.x+m.x)/2,(nn.y+m.y)/2);addEdge(nn.id,al.id);addEdge(al.id,m.id);});
+    nodes=nodes.filter(x=>x.id!==n.id);
+    done('REBUILD_NODE',{node:nn.label,airlocks:tg.length},'REBUILD_NODE '+nn.label+' behind '+tg.length+' airlocks');
+  }
+  if(acts<2&&nodes.length<MAXN){
+    const s=nodes.filter(n=>n.type!=='airlock'&&n.state!=='quarantined'&&effLoad(n)>=75&&deg(n)>=4).sort((a,b)=>effLoad(b)-effLoad(a))[0];
+    if(s){
+      const base=s.label.replace(/(-b\d*|-r)+$/,'');
+      const c=addNode(base+'-b'+nid,s.type,s.x+10,s.y+10);
+      nbrs(s).forEach((m,i)=>{if(i%2===1){delEdge(s.id,m.id);addEdge(c.id,m.id);}});
+      s.load=0;c.hp=s.hp;
+      done('SPLIT_NODE',{node:s.label,into:[s.label,c.label]},'SPLIT_NODE '+s.label+' → '+s.label+' + '+c.label);
+    }
+  }
+  if(acts<2&&nodes.length<MAXN-1){
+    const cand=nodes.filter(n=>n.type!=='airlock'&&n.state!=='quarantined'&&n.threat>=2&&!nbrs(n).some(m=>m.type==='airlock')).sort((a,b)=>b.threat-a.threat)[0];
+    if(cand){
+      const m=nbrs(cand).filter(x=>x.type!=='airlock'&&x.state!=='quarantined').sort((a,b)=>deg(b)-deg(a))[0];
+      if(m){
+        delEdge(cand.id,m.id);
+        const al=addNode('airlock','airlock',(cand.x+m.x)/2,(cand.y+m.y)/2);
+        addEdge(cand.id,al.id);addEdge(al.id,m.id);
+        done('SPAWN_AIRLOCK',{between:[cand.label,m.label]},'SPAWN_AIRLOCK between '+cand.label+' and '+m.label);
+      }
+    }
+  }
+  if(acts<2){
+    const s=nodes.find(n=>n.type!=='airlock'&&n.state==='hit'&&n.hp<45&&deg(n)>2);
+    if(s){
+      const m=nbrs(s).find(x=>x.type!=='airlock'&&(x.state==='hit'||x.state==='compromised')&&deg(x)>2);
+      if(m){delEdge(s.id,m.id);done('SEVER_EDGE',{a:s.label,b:m.label},'SEVER_EDGE '+s.label+' ✂ '+m.label);}
+    }
+  }
+}
+
+/* ---------- connectivity guarantee ---------- */
+function components(){
+  const live=nodes.filter(n=>n.state!=='quarantined'),seen={},comps=[];
+  live.forEach(n=>{
+    if(seen[n.id])return;const comp=[],q=[n];seen[n.id]=1;
+    while(q.length){const u=q.shift();comp.push(u);nbrs(u).forEach(v=>{if(v.state!=='quarantined'&&!seen[v.id]){seen[v.id]=1;q.push(v);}});}
+    comps.push(comp);
+  });
+  return comps;
+}
+function repairConnectivity(){
+  for(let guard=0;guard<2;guard++){
+    const comps=components();if(comps.length<2||nodes.length>=MAXN-1)return;
+    comps.sort((a,b)=>b.length-a.length);
+    const main=comps[0],other=comps[1];let best=null;
+    other.filter(n=>n.type!=='airlock').forEach(a=>main.filter(n=>n.type!=='airlock').forEach(b=>{
+      const d=Math.hypot(a.x-b.x,a.y-b.y);if(!best||d<best.d)best={a,b,d};}));
+    if(!best)return;
+    const al=addNode('airlock','airlock',(best.a.x+best.b.x)/2,(best.a.y+best.b.y)/2);
+    addEdge(best.a.id,al.id);addEdge(al.id,best.b.id);
+    record('REWIRE_PATH',{between:[best.a.label,best.b.label]});
+    ticker='BLUE REWIRE_PATH '+best.a.label+' ↔ '+best.b.label+' (connectivity restored)';
+  }
+}
+
+/* ---------- round step ---------- */
+function step(){
+  round++;
+  nodes.filter(n=>n.state==='compromised').forEach(n=>{
+    const nb=nbrs(n).filter(m=>m.type!=='airlock'&&m.state!=='quarantined');
+    if(nb.length&&rand()<.6){
+      const m=nb[Math.floor(rand()*nb.length)];m.hp-=25;m.flash=1;m.threat+=1;
+      if(m.hp<=0){m.hp=0;m.state='compromised';}else if(m.hp<70&&m.state==='ok')m.state='hit';
+    }
+  });
+  nodes.forEach(n=>{
+    if(n.state==='ok'||n.state==='hit'){n.hp=Math.min(100,n.hp+5);if(n.hp>=70)n.state='ok';else n.state='hit';}
+    n.load*=.7;n.threat=Math.max(0,n.threat-.05);
+  });
+  redSpawn();
+  blue();
+  nodes=nodes.filter(n=>!(n.type==='airlock'&&deg(n)<=1));
+  nodes.filter(n=>n.type!=='airlock'&&n.state!=='quarantined'&&deg(n)===0).forEach(n=>{
+    const m=nodes.filter(x=>x.type!=='airlock'&&x.state!=='quarantined'&&x.id!==n.id&&deg(x)>0).sort((a,b)=>Math.hypot(a.x-n.x,a.y-n.y)-Math.hypot(b.x-n.x,b.y-n.y))[0];
+    if(m&&nodes.length<MAXN){addEdge(n.id,m.id);}
+  });
+  repairConnectivity();
+  hist.push(cur);if(hist.length>10)hist.shift();cur={a:0,h:0};
+  snap();
+  const sl=$('slider');if(sl){sl.max=snaps.length-1;if(viewing===null)sl.value=snaps.length-1;}
+  if(round>=ROUNDS)finish();
+  updateHud();
+}
+function finish(){
+  finished=true;
+  const m=ledger.length-1;
+  const bn=$('banner');
+  if(bn){bn.style.display='block';bn.textContent='STABLE after '+ROUNDS+' rounds · '+m+' mutations · head '+ledger[m].hash.slice(0,12)+'…';}
+  ticker='Architecture stabilized. Export the hardened topology.';
+}
+
+/* ---------- physics ---------- */
+function physics(dt){
+  const k=Math.min(2,dt/16.7),rep=2600*S*S,rest=78*S;
+  for(let i=0;i<nodes.length;i++){
+    const a=nodes[i];
+    for(let j=i+1;j<nodes.length;j++){
+      const b=nodes[j];const dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy+30,d=Math.sqrt(d2),f=rep/d2;
+      const fx=dx/d*f,fy=dy/d*f;a.vx+=fx*k;a.vy+=fy*k;b.vx-=fx*k;b.vy-=fy*k;
+    }
+    a.vx+=(W/2-a.x)*.003*k;a.vy+=(H/2-a.y)*.003*k;
+  }
+  edges.forEach(e=>{
+    const a=get(e.a),b=get(e.b);if(!a||!b)return;
+    const dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1;
+    const r=(a.type==='airlock'||b.type==='airlock')?rest*.55:rest,f=(d-r)*.02;
+    const fx=dx/d*f,fy=dy/d*f;a.vx+=fx*k;a.vy+=fy*k;b.vx-=fx*k;b.vy-=fy*k;
+  });
+  nodes.forEach(n=>{
+    if(n.flash>.6){n.vx+=(Math.random()-.5)*1.2;n.vy+=(Math.random()-.5)*1.2;}
+    n.vx*=Math.pow(.86,k);n.vy*=Math.pow(.86,k);n.x+=n.vx*k;n.y+=n.vy*k;
+    n.x=Math.max(16,Math.min(W-16,n.x));n.y=Math.max(16,Math.min(H-26,n.y));
+  });
+}
+function tick(dt){
+  if(viewing!==null||paused)return;
+  physics(dt);
+  attackers.forEach(a=>{
+    a.age+=dt*speed;const t=get(a.t);
+    if(!t){a.dead=true;return;}
+    if(a.age>=ATK_MS){resolve(a);a.dead=true;}
+  });
+  attackers=attackers.filter(a=>!a.dead);
+  nodes.forEach(n=>{n.flash=Math.max(0,n.flash-dt/500)});
+  if(round<ROUNDS){timer+=dt*speed;if(timer>=ROUND_MS){timer-=ROUND_MS;step();}}
+}
+
+/* ---------- drawing ---------- */
+const COL={ok:'#4aa3ff',hit:'#ffb020',compromised:'#ff4d3d',quarantined:'#5b6472',airlock:'#2de2c4'};
+const RAD={gateway:11,agent:9,tool:8,llm:9,data:8,service:8,airlock:7};
+function draw(){
+  X.clearRect(0,0,W,H);
+  const view=viewing!==null?snaps[viewing]:null;
+  const ns=view?view.nodes:nodes,es=view?view.edges:edges;
+  const map={};ns.forEach(n=>map[n.id]=n);
+  X.lineWidth=1.3;
+  es.forEach(e=>{
+    const a=map[e.a],b=map[e.b];if(!a||!b)return;
+    const air=a.type==='airlock'||b.type==='airlock';
+    X.strokeStyle=air?'rgba(45,226,196,.55)':'rgba(120,160,220,.32)';
+    X.beginPath();X.moveTo(a.x,a.y);X.lineTo(b.x,b.y);X.stroke();
+  });
+  if(!view){
+    attackers.forEach(a=>{
+      const t=get(a.t);if(!t)return;
+      const p=Math.min(1,a.age/ATK_MS),x=a.sx+(t.x-a.sx)*p,y=a.sy+(t.y-a.sy)*p;
+      X.strokeStyle='rgba(255,45,85,.25)';X.setLineDash([4,5]);X.beginPath();X.moveTo(x,y);X.lineTo(t.x,t.y);X.stroke();X.setLineDash([]);
+      X.shadowColor='#ff2d55';X.shadowBlur=14;X.fillStyle='#ff2d55';
+      X.beginPath();X.moveTo(x,y-7);X.lineTo(x+6,y+5);X.lineTo(x-6,y+5);X.closePath();X.fill();X.shadowBlur=0;
+      X.font='9px ui-monospace,Menlo,monospace';X.fillStyle='rgba(255,120,140,.9)';X.fillText(a.kind,x+9,y+3);
+    });
+  }
+  ns.forEach(n=>{
+    const col=COL[n.type==='airlock'?'airlock':n.state]||COL.ok,r=(RAD[n.type]||8);
+    const fl=view?0:(get(n.id)?get(n.id).flash:0);
+    X.shadowColor=col;X.shadowBlur=n.state==='quarantined'?0:10+fl*18;
+    X.fillStyle=col;X.globalAlpha=n.state==='quarantined'?.45:1;
+    X.beginPath();
+    if(n.type==='airlock'){for(let i=0;i<6;i++){const an=Math.PI/3*i+Math.PI/6;X.lineTo(n.x+Math.cos(an)*(r+1),n.y+Math.sin(an)*(r+1));}X.closePath();}
+    else X.arc(n.x,n.y,r,0,Math.PI*2);
+    X.fill();X.shadowBlur=0;X.globalAlpha=1;
+    if(fl>0){X.strokeStyle='rgba(255,255,255,'+(fl*.7)+')';X.lineWidth=1.5;X.beginPath();X.arc(n.x,n.y,r+4+(1-fl)*14,0,Math.PI*2);X.stroke();X.lineWidth=1.3;}
+    if(n.state==='quarantined'){X.strokeStyle='#8b95a5';X.setLineDash([3,3]);X.beginPath();X.arc(n.x,n.y,r+5,0,Math.PI*2);X.stroke();X.setLineDash([]);}
+    if(n.type!=='airlock'){X.font='10px ui-monospace,Menlo,monospace';X.fillStyle='rgba(205,218,240,.78)';X.textAlign='center';X.fillText(n.label,n.x,n.y+r+12);X.textAlign='left';}
+  });
+}
+
+/* ---------- HUD ---------- */
+function updateHud(){
+  if(typeof document==='undefined')return;
+  const view=viewing!==null?snaps[viewing]:null;
+  const ns=view?view.nodes:nodes,led=view?view.led:ledger.length,rd=view?view.round:round;
+  const real=ns.filter(n=>n.type!=='airlock'&&n.state!=='quarantined');
+  const integ=real.length?real.reduce((s,n)=>s+n.hp,0)/real.length:0;
+  const a=hist.reduce((s,x)=>s+x.a,0),h=hist.reduce((s,x)=>s+x.h,0);
+  $('sRound').textContent=rd+'/'+ROUNDS;$('sNodes').textContent=ns.length;
+  $('sAir').textContent=ns.filter(n=>n.type==='airlock').length;
+  $('sInt').textContent=Math.round(integ)+'%';
+  $('sSucc').textContent=(a?Math.round(h/a*100):0)+'%';
+  $('sMut').textContent=Math.max(0,led-1);
+  $('sHead').textContent=led?ledger[led-1].hash.slice(0,14)+'…':'—';
+  const L=$('led');
+  L.innerHTML=ledger.slice(Math.max(0,led-14),led).reverse().map(e=>
+    '<div class="t-'+e.type+'">#'+e.i+' r'+e.round+' '+e.type+' '+JSON.stringify(e.payload)+' <span style="color:#5f7391">'+e.hash.slice(0,10)+'</span></div>').join('');
+}
+
+/* ---------- export ---------- */
+function dl(name,text,mime){
+  const b=new Blob([text],{type:mime}),a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function buildLangGraph(){
+  const live=nodes.filter(n=>n.state!=='quarantined'),ids=new Set(live.map(n=>n.id));
+  const es=edges.filter(e=>ids.has(e.a)&&ids.has(e.b));
+  const used={},nm={};
+  live.forEach(n=>{let s=n.label.replace(/[^a-zA-Z0-9]+/g,'_').toLowerCase();if(used[s]){used[s]++;s+='_'+used[s];}else used[s]=1;nm[n.id]=s;});
+  const gw=live.find(n=>n.type==='gateway')||live[0];
+  const depth={};depth[gw.id]=0;const q=[gw.id];
+  while(q.length){const u=q.shift();es.forEach(e=>{const v=e.a===u?e.b:(e.b===u?e.a:null);if(v&&depth[v]===undefined){depth[v]=depth[u]+1;q.push(v);}});}
+  const dir=es.map(e=>{const da=depth[e.a]!==undefined?depth[e.a]:99,db=depth[e.b]!==undefined?depth[e.b]:99;return da<=db?[e.a,e.b]:[e.b,e.a];});
+  const hasOut=new Set(dir.map(d=>d[0]));
+  const head=ledger.length?ledger[ledger.length-1].hash:'none';
+  let o='"""Hardened topology exported by Adversarial Evolution Arena\n'+
+    'Rounds: '+round+' / '+ROUNDS+'   Mutations: '+(ledger.length-1)+'\nLedger head (SHA-256): '+head+'\n'+
+    'NOTE: hardened against SIMULATED threats only. Review before production use.\n"""\n'+
+    'from typing import TypedDict\nfrom langgraph.graph import StateGraph, END\n\n'+
+    'class State(TypedDict, total=False):\n    payload: dict\n    trace: list\n\n'+
+    'def _node(name):\n    def fn(state: State) -> State:\n        state.setdefault("trace", []).append(name)\n        return state\n    return fn\n\n'+
+    'def _airlock(name):\n    def fn(state: State) -> State:\n        # zero-trust guard: schema-validate payload, strip injected instructions, rate-limit\n'+
+    '        state.setdefault("trace", []).append(name)\n        return state\n    return fn\n\n'+
+    'g = StateGraph(State)\n';
+  live.forEach(n=>{o+='g.add_node("'+nm[n.id]+'", '+(n.type==='airlock'?'_airlock':'_node')+'("'+nm[n.id]+'"))\n';});
+  o+='g.set_entry_point("'+nm[gw.id]+'")\n';
+  dir.forEach(d=>{o+='g.add_edge("'+nm[d[0]]+'", "'+nm[d[1]]+'")\n';});
+  live.forEach(n=>{if(!hasOut.has(n.id))o+='g.add_edge("'+nm[n.id]+'", END)\n';});
+  o+='\napp = g.compile()\n';
+  return o;
+}
+function buildJSON(){
+  return JSON.stringify({generator:'Adversarial Evolution Arena',simulated:true,seed:SEED,rounds:round,
+    nodes:nodes.map(n=>({id:n.id,label:n.label,type:n.type,state:n.state})),
+    edges:edges.map(e=>({a:e.a,b:e.b})),
+    ledger_head:ledger.length?ledger[ledger.length-1].hash:null,ledger},null,2);
+}
+
+/* ---------- wiring ---------- */
+let last=0;
+function frame(ts){
+  const dt=last?Math.min(50,ts-last):16;last=ts;
+  tick(dt);draw();
+  if(typeof document!=='undefined'){const t=$('ticker');if(t)t.textContent=(viewing!==null?'REPLAY · round '+snaps[viewing].round+' · ':'')+ticker;}
+  requestAnimationFrame(frame);
+}
+if(typeof requestAnimationFrame!=='undefined'){
+  addEventListener('resize',resize);
+  init();
+  $('bPause').onclick=function(){paused=!paused;this.textContent=paused?'Resume':'Pause';};
+  document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{
+    speed=+b.dataset.sp;document.querySelectorAll('[data-sp]').forEach(x=>x.classList.toggle('on',x===b));});
+  $('slider').oninput=function(){const i=+this.value;viewing=(i>=snaps.length-1)?null:i;updateHud();};
+  $('bLive').onclick=()=>{viewing=null;$('slider').value=snaps.length-1;updateHud();};
+  $('bReset').onclick=()=>{paused=false;$('bPause').textContent='Pause';init();};
+  $('bLG').onclick=()=>dl('hardened_topology_langgraph.py',buildLangGraph(),'text/x-python');
+  $('bJSON').onclick=()=>dl('hardened_topology_ledger.json',buildJSON(),'application/json');
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
