@@ -128,7 +128,8 @@ function resize(){
   S=Math.max(.5,Math.min(1,Math.min(W/900,H/560)*1.15));
 }
 const MAXN=44,ROUNDS=100,ROUND_MS=520,ATK_MS=650,SEED=1337;
-let rand,nodes,edges,attackers,ledger,snaps,round,viewing,nid,speed=1,paused=false,hist,cur,ticker,timer,finished;
+let rand,nodes,edges,attackers,ledger,snaps,round,viewing,nid,speed=1,paused=false,hist,cur,ticker,timer,finished,loopWait=0;
+const LOOP_MS=7000;
 
 const get=id=>nodes.find(n=>n.id===id);
 const deg=n=>edges.reduce((k,e)=>k+(e.a===n.id||e.b===n.id?1:0),0);
@@ -154,7 +155,7 @@ function snap(){
 function init(){
   resize();
   rand=mulberry32(SEED);nodes=[];edges=[];attackers=[];ledger=[];snaps=[];round=0;nid=0;viewing=null;
-  hist=[];cur={a:0,h:0};timer=0;finished=false;ticker='Topology loaded. Red swarm inbound.';
+  hist=[];cur={a:0,h:0};timer=0;finished=false;loopWait=0;ticker='Topology loaded. Red swarm inbound.';
   const A=(l,t)=>addNode(l,t);
   const g=A('gateway','gateway'),au=A('auth','service'),or=A('orchestrator','agent'),a1=A('agent-research','agent'),
     a2=A('agent-ops','agent'),a3=A('agent-billing','agent'),t1=A('tool-web','tool'),t2=A('tool-mail','tool'),
@@ -313,7 +314,7 @@ function finish(){
   const m=ledger.length-1;
   const bn=$('banner');
   if(bn){bn.style.display='block';bn.textContent='STABLE after '+ROUNDS+' rounds · '+m+' mutations · head '+ledger[m].hash.slice(0,12)+'…';}
-  ticker='Architecture stabilized. Export the hardened topology.';
+  ticker='Architecture stabilized. Export the hardened topology. Restarting shortly…';
 }
 
 /* ---------- physics ---------- */
@@ -341,6 +342,7 @@ function physics(dt){
 }
 function tick(dt){
   if(viewing!==null||paused)return;
+  if(finished){loopWait+=dt;if(loopWait>=LOOP_MS){init();return;}}
   physics(dt);
   attackers.forEach(a=>{
     a.age+=dt*speed;const t=get(a.t);
