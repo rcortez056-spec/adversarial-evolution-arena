@@ -2,6 +2,8 @@
 
 **Two agent swarms fight over a live system topology. The graph physically rewires itself to survive, and every structural change is hash-chained.**
 
+**Live demo: [adversarial-evolution-arena.vercel.app](https://adversarial-evolution-arena.vercel.app/)**
+
 > **SIMULATED** — modeled attack patterns against a modeled architecture, not live traffic. Hardening results apply to the simulation; review any exported topology before production use.
 
 ## What it does
